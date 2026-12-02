@@ -1,0 +1,46 @@
+package vn.edu.sales.config;
+
+import com.fasterxml.jackson.databind.ObjectMapper;
+import io.lettuce.core.ClientOptions;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnMissingBean;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
+import org.springframework.boot.autoconfigure.data.redis.LettuceClientConfigurationBuilderCustomizer;
+import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Configuration;
+import org.springframework.data.redis.core.StringRedisTemplate;
+import vn.edu.sales.application.port.out.ProductCatalogCache;
+import vn.edu.sales.infrastructure.cache.RedisProductCatalogCache;
+
+import java.time.Duration;
+
+@Configuration
+public class ProductCacheConfig {
+
+    @Bean
+    @ConditionalOnProperty(name = "app.cache.products.enabled", havingValue = "true")
+    ProductCatalogCache redisProductCatalogCache(
+            StringRedisTemplate redis, ObjectMapper objectMapper,
+            @Value("${app.cache.products.key-prefix:store}") String prefix,
+            @Value("${app.cache.products.detail-ttl:PT10M}") Duration detailTtl,
+            @Value("${app.cache.products.list-ttl:PT1M}") Duration listTtl) {
+        return new RedisProductCatalogCache(redis, objectMapper, prefix, detailTtl, listTtl);
+    }
+
+    @Bean
+    @ConditionalOnMissingBean(ProductCatalogCache.class)
+    ProductCatalogCache noProductCatalogCache() {
+        return ProductCatalogCache.NONE;
+    }
+
+    /**
+     * Khi Redis mất kết nối, Lettuce mặc định xếp hàng lệnh tới hết timeout. Từ chối ngay để
+     * request rơi về database thay vì chờ Redis.
+     */
+    @Bean
+    LettuceClientConfigurationBuilderCustomizer failFastWhenRedisIsDown() {
+        return builder -> builder.clientOptions(ClientOptions.builder()
+                .disconnectedBehavior(ClientOptions.DisconnectedBehavior.REJECT_COMMANDS)
+                .build());
+    }
+}

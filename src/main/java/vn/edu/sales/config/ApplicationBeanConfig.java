@@ -31,8 +31,9 @@ public class ApplicationBeanConfig {
 
     @Bean
     ProductService productService(ProductRepository products, InventoryStore inventory,
-                                  TransactionRunner transactions, UserRepository users) {
-        return new ProductService(products, inventory, transactions, users);
+                                  TransactionRunner transactions, UserRepository users,
+                                  ProductCatalogCache productCache) {
+        return new ProductService(products, inventory, transactions, users, productCache);
     }
 
     @Bean
