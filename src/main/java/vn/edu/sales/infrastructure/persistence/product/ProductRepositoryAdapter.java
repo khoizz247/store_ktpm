@@ -2,6 +2,7 @@ package vn.edu.sales.infrastructure.persistence.product;
 
 import org.springframework.stereotype.Repository;
 import org.springframework.data.domain.PageRequest;
+import vn.edu.sales.application.port.out.ProductCatalogCache;
 import vn.edu.sales.application.port.out.ProductPage;
 import vn.edu.sales.application.port.out.ProductRepository;
 import vn.edu.sales.domain.model.Product;
@@ -13,9 +14,12 @@ import java.util.Optional;
 @Repository
 public class ProductRepositoryAdapter implements ProductRepository {
     private final SpringDataProductRepository repository;
+    private final ProductCatalogCache cache;
 
-    public ProductRepositoryAdapter(SpringDataProductRepository repository) {
+    /** Mọi thay đổi sản phẩm (admin, kho, đặt/hủy đơn) đều đi qua save/saveAll nên xóa cache tại đây. */
+    public ProductRepositoryAdapter(SpringDataProductRepository repository, ProductCatalogCache cache) {
         this.repository = repository;
+        this.cache = cache;
     }
 
     @Override
@@ -24,7 +28,9 @@ public class ProductRepositoryAdapter implements ProductRepository {
                 product.id(), product.sku(), product.name(), product.description(), product.price(),
                 product.stockQuantity(), product.status(), product.version()
         );
-        return toDomain(repository.saveAndFlush(entity));
+        Product saved = toDomain(repository.saveAndFlush(entity));
+        cache.evictProducts(List.of(saved.id()));
+        return saved;
     }
 
     @Override
@@ -57,7 +63,9 @@ public class ProductRepositoryAdapter implements ProductRepository {
         List<ProductJpaEntity> entities = products.stream().map(product -> new ProductJpaEntity(
                 product.id(), product.sku(), product.name(), product.description(), product.price(),
                 product.stockQuantity(), product.status(), product.version())).toList();
-        return repository.saveAll(entities).stream().map(this::toDomain).toList();
+        List<Product> saved = repository.saveAll(entities).stream().map(this::toDomain).toList();
+        cache.evictProducts(saved.stream().map(Product::id).toList());
+        return saved;
     }
 
     @Override
