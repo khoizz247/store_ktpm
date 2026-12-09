@@ -8,6 +8,7 @@ import vn.edu.sales.domain.model.*;
 import java.math.BigDecimal;
 import java.util.*;
 import java.util.function.Function;
+import java.util.function.Supplier;
 import java.util.stream.Collectors;
 
 public class OrderService {
@@ -17,16 +18,32 @@ public class OrderService {
     private final TransactionRunner transactionRunner;
     private final InventoryStore inventory;
     private final OrderSearchStore orderSearchStore;
+    private final InventoryDeductionStrategy stock;
 
+    /** Mặc định dùng pessimistic (Pha 1). */
     public OrderService(OrderRepository orderRepository, ProductRepository productRepository,
                         UserRepository userRepository, TransactionRunner transactionRunner,
                         InventoryStore inventory, OrderSearchStore orderSearchStore) {
+        this(orderRepository, productRepository, userRepository, transactionRunner, inventory, orderSearchStore,
+                new PessimisticInventoryDeductionStrategy(productRepository));
+    }
+
+    public OrderService(OrderRepository orderRepository, ProductRepository productRepository,
+                        UserRepository userRepository, TransactionRunner transactionRunner,
+                        InventoryStore inventory, OrderSearchStore orderSearchStore,
+                        InventoryDeductionStrategy stock) {
         this.orderRepository = orderRepository;
         this.productRepository = productRepository;
         this.userRepository = userRepository;
         this.transactionRunner = transactionRunner;
         this.inventory = inventory;
         this.orderSearchStore = orderSearchStore;
+        this.stock = stock;
+    }
+
+    /** Chạy trong transaction theo chiến lược tồn kho (optimistic sẽ thử lại cả transaction). */
+    public <T> T inInventoryTransaction(Supplier<T> work) {
+        return stock.execute(transactionRunner, work);
     }
 
     public Order create(String customerEmail, String recipientName, String recipientPhone,
@@ -37,24 +54,15 @@ public class OrderService {
         Set<Long> uniqueIds = lines.stream().map(CreateLine::productId).collect(Collectors.toSet());
         if (uniqueIds.size() != lines.size()) throw new IllegalArgumentException("Không được lặp sản phẩm trong đơn hàng");
 
-        return transactionRunner.execute(() -> {
+        Map<Long, Integer> quantities = lines.stream()
+                .collect(Collectors.toMap(CreateLine::productId, CreateLine::quantity));
+        return inInventoryTransaction(() -> {
             User user = activeUser(customerEmail);
-            List<Long> ids = uniqueIds.stream().sorted().toList();
-            Map<Long, Product> products = productRepository.findAllByIdsForUpdate(ids).stream()
+            Map<Long, Product> products = stock.deduct(quantities).stream()
                     .collect(Collectors.toMap(Product::id, Function.identity()));
-            List<Product> changedProducts = new ArrayList<>();
             List<OrderItem> items = new ArrayList<>();
-
             for (CreateLine line : lines) {
-                if (line.quantity() <= 0) throw new IllegalArgumentException("Số lượng phải lớn hơn 0");
                 Product product = products.get(line.productId());
-                if (product == null || product.status() != ProductStatus.ACTIVE) {
-                    throw new ResourceNotFoundException("Không tìm thấy sản phẩm: " + line.productId());
-                }
-                if (product.stockQuantity() < line.quantity()) {
-                    throw new BusinessConflictException("Không đủ tồn kho cho sản phẩm: " + product.name());
-                }
-                changedProducts.add(product.withStock(product.stockQuantity() - line.quantity()));
                 items.add(new OrderItem(null, product.id(), product.name(), product.price(),
                         line.quantity(), product.price().multiply(BigDecimal.valueOf(line.quantity()))));
             }
@@ -62,7 +70,6 @@ public class OrderService {
             BigDecimal total = items.stream().map(OrderItem::lineTotal).reduce(BigDecimal.ZERO, BigDecimal::add);
             if (total.compareTo(new BigDecimal("9999999999999.99")) > 0)
                 throw new BusinessConflictException("Tổng tiền vượt giới hạn đơn hàng");
-            productRepository.saveAll(changedProducts);
             Order saved = orderRepository.save(new Order(null, newOrderCode(), user.id(), recipientName,
                     recipientPhone, shippingAddress, OrderStatus.PENDING, null, null, null, items));
             for (CreateLine line : lines) {

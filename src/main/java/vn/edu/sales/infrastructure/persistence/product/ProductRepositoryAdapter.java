@@ -63,7 +63,7 @@ public class ProductRepositoryAdapter implements ProductRepository {
         List<ProductJpaEntity> entities = products.stream().map(product -> new ProductJpaEntity(
                 product.id(), product.sku(), product.name(), product.description(), product.price(),
                 product.stockQuantity(), product.status(), product.version())).toList();
-        List<Product> saved = repository.saveAll(entities).stream().map(this::toDomain).toList();
+        List<Product> saved = repository.saveAllAndFlush(entities).stream().map(this::toDomain).toList();
         cache.evictProducts(saved.stream().map(Product::id).toList());
         return saved;
     }

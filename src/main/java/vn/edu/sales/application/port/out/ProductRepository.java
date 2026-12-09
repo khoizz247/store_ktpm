@@ -14,7 +14,9 @@ public interface ProductRepository {
 
     Optional<Product> findById(Long id);
 
-    List<Product> findAllByIdsForUpdate(List<Long> ids);
+    default List<Product> findAllByIds(List<Long> ids) {
+        return ids.stream().sorted().map(this::findById).flatMap(Optional::stream).toList();
+    }
 
     List<Product> saveAll(List<Product> products);
 

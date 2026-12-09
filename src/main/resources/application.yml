@@ -54,6 +54,12 @@ app:
       # Khóa tạm một email sau N lần đăng nhập sai trong khoảng lock-duration.
       max-failures: ${LOGIN_MAX_FAILURES:5}
       lock-duration: ${LOGIN_LOCK_DURATION:PT15M}
+  inventory:
+      # pessimistic (mặc định) | optimistic | atomic
+      strategy: ${INVENTORY_STRATEGY:pessimistic}
+      optimistic:
+        max-attempts: ${INVENTORY_OPTIMISTIC_MAX_ATTEMPTS:8}
+        backoff-ms: ${INVENTORY_OPTIMISTIC_BACKOFF_MS:5}
   cache:
     products:
       # Tắt mặc định (H2 local/test không cần Redis). compose.yaml bật lên.
