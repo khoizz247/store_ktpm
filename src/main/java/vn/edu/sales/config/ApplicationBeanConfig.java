@@ -40,9 +40,9 @@ public class ApplicationBeanConfig {
     OrderService orderService(OrderRepository orderRepository, ProductRepository productRepository,
                               UserRepository userRepository, TransactionRunner transactionRunner,
                               InventoryStore inventoryStore, OrderSearchStore orderSearchStore,
-+                             InventoryDeductionStrategy inventoryStrategy) {
-+        return new OrderService(orderRepository, productRepository, userRepository, transactionRunner,
-+        inventoryStore, orderSearchStore, inventoryStrategy);
+                              InventoryDeductionStrategy inventoryStrategy) {
+        return new OrderService(orderRepository, productRepository, userRepository, transactionRunner,
+                inventoryStore, orderSearchStore, inventoryStrategy);
     }
 
     @Bean

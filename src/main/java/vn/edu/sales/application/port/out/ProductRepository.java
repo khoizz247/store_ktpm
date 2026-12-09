@@ -14,6 +14,9 @@ public interface ProductRepository {
 
     Optional<Product> findById(Long id);
 
+    List<Product> findAllByIdsForUpdate(List<Long> ids);
+
+    /** Đọc không khóa (dùng cho optimistic). */
     default List<Product> findAllByIds(List<Long> ids) {
         return ids.stream().sorted().map(this::findById).flatMap(Optional::stream).toList();
     }
