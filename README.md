@@ -49,6 +49,7 @@ Backend một cửa hàng: công bố sản phẩm, đặt đơn và quản lý 
 | Framework | Spring boot 3.5, Spring security |
 | Truy cập dữ liệu | Spring Data JPA/Hibernate kết hợp Spring JDBC |
 | Cơ sở dữ liệu | MySql 8.4 khi chạy Docker, H2 trong bộ nhớ khi chạy mặc định. |
+| Cache | Redis 7.4 (Spring Data Redis/Lettuce) cho danh sách và chi tiết sản phẩm. |
 | Build | Maven Wrapper |
 | Đóng gói | Docker, Docker Compose |
 ## 4. Kiến trúc
@@ -57,7 +58,16 @@ Backend một cửa hàng: công bố sản phẩm, đặt đơn và quản lý 
 - Đơn, trừ/hoàn kho và audit dùng cùng transaction, checkout thành công mới xóa giỏ. 
 - Giá lấy từ database và lưu snapshot tên/giá trong đơn.
 - Xóa mềm sản phẩm `INACTIVE`.
+- JWT được đối chiếu với DB ở mỗi request: tài khoản bị khóa, bị đổi role hoặc vừa đổi mật khẩu (`token_version` tăng) thì token cũ hết hiệu lực ngay, phải đăng nhập lại.
+- Đăng nhập sai 5 lần trong 15 phút với cùng email thì bị chặn tạm (`429 TOO_MANY_ATTEMPTS`, header `Retry-After`). Chỉnh bằng `LOGIN_MAX_FAILURES`, `LOGIN_LOCK_DURATION`.
+- Mật khẩu đăng ký và đổi mật khẩu: 12-72 ký tự, đủ chữ hoa, chữ thường, số, ký tự đặc biệt.
+- Profile `mysql` bắt buộc có `JWT_SECRET` (Base64, ≥ 32 byte); CORS mặc định chỉ same-origin, mở thêm bằng `CORS_ALLOWED_ORIGINS`.
 - Đơn đi theo `PENDING → CONFIRMED → SHIPPING → COMPLETED`; hủy `CANCELLED`.
+- Cache Redis (cache-aside) cho `GET /api/products`, `/api/products/search` và `/api/products/{id}`:
+  - Chi tiết: khóa `store:product:{id}`, TTL `PRODUCT_CACHE_DETAIL_TTL` (mặc định 10 phút).
+  - Danh sách: khóa `store:list:{generation}:{page}:{size}:{q}`, TTL `PRODUCT_CACHE_LIST_TTL` (mặc định 1 phút).
+  - Mọi ghi sản phẩm (admin sửa/xóa, điều chỉnh kho, đặt/hủy đơn) đi qua `ProductRepository.save/saveAll`, nơi xóa khóa chi tiết và tăng `store:list:generation`; trong transaction thì xóa ngay và xóa lại sau commit.
+  - Redis lỗi/chết thì API vẫn đọc database (chỉ log WARN). Tắt/bật bằng `PRODUCT_CACHE_ENABLED` (H2 local mặc định tắt, Docker Compose mặc định bật).
 
 ## 5. Sơ dồ ER
 ![Sơ đồ kiến trúc](images/ER.png)
@@ -151,7 +161,7 @@ docker compose up --build -d --wait --wait-timeout 240
 docker compose ps
 ```
 
-Mặc định API `18081`, MySQL host `3309`; đổi `API_HOST_PORT`/`MYSQL_HOST_PORT`
+Mặc định API `18081`, MySQL host `3309`, Redis host `6380`; đổi `API_HOST_PORT`/`MYSQL_HOST_PORT`/`REDIS_HOST_PORT`
 nếu cổng bận rồi thay URL tương ứng. Mở [Swagger Docker](http://localhost:18081/swagger-ui.html).
 ADMIN dùng tài khoản bootstrap, không dùng ADMIN seed H2. Bootstrap chỉ tạo ADMIN
 khi `users` còn trống, nên đặt trước khi đăng ký CUSTOMER. Đổi `.env` không đổi mật khẩu
